@@ -101,7 +101,6 @@ Genshin Prodigy/
 │   ├── BACKEND_TECH.md
 │   ├── FRONTEND_TECH.md
 │   └── DEPLOYMENT.md
-├── .env.example
 ├── .gitignore
 └── README.md
 ```

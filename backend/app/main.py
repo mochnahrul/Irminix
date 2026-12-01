@@ -68,6 +68,7 @@ async def health_check():
         "status": "healthy",
         "service": "irminsul-backend",
         "version": "1.0.0",
+        "environment": settings.ENVIRONMENT,
         "storage": "in-memory-ttl-cache",
         "cache": cache.stats(),
     }
