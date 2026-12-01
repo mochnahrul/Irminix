@@ -8,9 +8,10 @@ Because **Irminix** is completely stateless (no database), it deploys cleanly to
 
 ### Prerequisites
 - Google Cloud CLI (`gcloud`) installed and authenticated (`gcloud auth login`)
-- A GCP Project with Cloud Run & Cloud Build APIs enabled
+- A GCP Project with Cloud Run & Cloud Build APIs enabled (`gcloud config set project YOUR_PROJECT_ID`)
+- Ensure [`backend/.gcloudignore`](../backend/.gcloudignore) is present so `.venv/`, `__pycache__/`, and `.env` are **not** uploaded during source deployment.
 
-### Deploy from `backend/`
+### Initial Deploy (from `backend/`)
 
 ```powershell
 cd backend
@@ -30,21 +31,21 @@ gcloud run deploy irminix-api `
 
 ### Cost & Performance Notes
 - `--min-instances 0`: Scales to zero when idle so you stay within Cloud Run's **free tier** (2 million requests / 360,000 vCPU-seconds per month).
-- `--memory 512Mi`: Comfortably holds the in-memory `TTLCache` (catalog, Yatta indexes, Enka profiles, achievements) without OOMs.
-- After deployment, copy the generated Cloud Run URL (e.g., `https://irminix-api-xxxx-as.a.run.app`).
-- Verify health: `https://irminix-api-xxxx-as.a.run.app/health`.
+- `--memory 512Mi`: Holds the bounded in-memory `TTLCache` (`max_size=2000`) comfortably.
+- `--workers 1` (default in `Dockerfile`): Required so all requests in an instance share the same in-memory `TTLCache`.
+- After deployment, copy the generated Cloud Run URL (e.g., `https://irminix-api-xxxx-as.a.run.app`) and verify `https://irminix-api-xxxx-as.a.run.app/health`.
 
 ### Updating an Existing Backend Deployment (Redeploy)
 
-Whenever you push code changes to `backend/` (for example, updating `TIER_OVERRIDES` in `tierlist_service.py` or fixing a service):
+Whenever you change backend code (e.g., updating `TIER_OVERRIDES` in `tierlist_service.py` or fixing a service):
 
 ```powershell
 cd backend
 
-# Ensure you are on the right GCP project
+# Ensure the active GCP project is selected
 gcloud config set project YOUR_PROJECT_ID
 
-# Rebuild & deploy new revision (keeps existing env vars intact)
+# Rebuild & deploy new revision (preserves existing env vars)
 gcloud run deploy irminix-api `
   --source . `
   --region asia-southeast1
@@ -56,9 +57,9 @@ gcloud run deploy irminix-api `
     --region asia-southeast1 `
     --update-env-vars "KEY=VALUE"
   ```
-- **Verify the new revision** after deploy:
-  - Check `/health` (and confirm `cache.active_entries` resets on the new revision).
-  - If you need to clear in-memory caches on a running revision without redeploying, call `POST /api/cache/clear`.
+- **Verify the new revision**:
+  - Check `/health` (returns `status: "healthy"` and `cache.active_entries`).
+  - To clear in-memory caches on a running revision without redeploying, call `POST /api/cache/clear`.
 
 ---
 
@@ -85,3 +86,14 @@ gcloud run services update irminix-api `
   --region asia-southeast1 `
   --update-env-vars "FRONTEND_URL=https://irminix.vercel.app"
 ```
+
+---
+
+## 4. Production Troubleshooting
+
+| Symptom | Likely Cause | Fix |
+|---|---|---|
+| `gcloud run deploy` hangs on `Uploading sources...` | Missing `.gcloudignore` causes `.venv/` to be zipped & uploaded | Ensure `backend/.gcloudignore` exists and ignores `.venv/`, `__pycache__/`, `.env` |
+| `PoolTimeout()` in Cloud Run logs | Connection pool saturated by concurrent upstream calls | Verified fixed in `http.py` (`max_connections=100`, `pool=30s`), lazy heavy indexing in `main.py`, and `Semaphore(3)` in `database_service.py` / `planner_service.py` |
+| `404 Character '...' not found` during Yatta hiccup | `/avatar/{id}` timed out on Cloudflare | `catalog_service.py` now falls back to `/avatar` summary + Helper Team builds with a 30s retry TTL |
+| Browser CORS error calling Cloud Run from Vercel | `FRONTEND_URL` mismatch or trailing slash | Update `FRONTEND_URL` via `gcloud run services update` to match the exact Vercel origin |
