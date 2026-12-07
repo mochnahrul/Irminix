@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 
 HELPER_TREE_URL = "https://api.github.com/repos/genshin-impact-helper-team/genshin-builds/git/trees/main?recursive=1"
 HELPER_RAW_BASE = "https://raw.githubusercontent.com/genshin-impact-helper-team/genshin-builds/main/src/content"
-TREE_CACHE_KEY = "irminsul:helper_team:tree"
+TREE_CACHE_KEY = "irminsul:helper_team:tree_v2"
 BUILD_TTL = 60 * 60 * 6  # 6 hours
 
 STAT_DISPLAY_MAP = {
@@ -171,9 +171,10 @@ async def get_helper_team_index() -> dict[str, dict[str, Any]]:
             _, _, element, rarity, slug, role, _ = parts
             if element == "site":
                 continue
+            index_key = f"traveler-{element}" if slug == "traveler" else slug
             entry = index.setdefault(
-                slug,
-                {"element": element, "rarity": rarity, "roles": []},
+                index_key,
+                {"element": element, "rarity": rarity, "slug": slug, "roles": []},
             )
             if role not in entry["roles"]:
                 entry["roles"].append(role)
@@ -382,7 +383,8 @@ async def fetch_community_builds(
         return None, None, None
 
     client = get_http_client()
-    char_url = f"{HELPER_RAW_BASE}/{meta['element']}/{meta['rarity']}/{slug}"
+    repo_slug = meta.get("slug") or ("traveler" if slug.startswith("traveler-") else slug)
+    char_url = f"{HELPER_RAW_BASE}/{meta['element']}/{meta['rarity']}/{repo_slug}"
 
     async def _fetch_meta() -> dict[str, Any]:
         try:
@@ -400,7 +402,7 @@ async def fetch_community_builds(
                 client,
                 meta["element"],
                 meta["rarity"],
-                slug,
+                repo_slug,
                 role,
             )
             for role in meta["roles"]

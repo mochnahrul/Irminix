@@ -23,7 +23,7 @@ from app.services.yatta_service import clean_hoyo_text, enrich_builds_with_yatta
 
 logger = logging.getLogger(__name__)
 
-CATALOG_CACHE_KEY = "irminsul:catalog:all"
+CATALOG_CACHE_KEY = "irminsul:catalog:all_v2"
 YATTA_AVATARS_KEY = "irminsul:yatta:avatars"
 CATALOG_TTL = 60 * 60 * 6  # 6 hours
 
@@ -47,6 +47,23 @@ YATTA_SLUG_ALIASES = {
 
 def slugify_name(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+
+
+def _resolve_avatar_identity(av: dict[str, Any]) -> Optional[tuple[str, str]]:
+    """Return (slug, display_name) for a Yatta avatar, splitting Traveler by element."""
+    name = av.get("name", "")
+    if not name or name in ("Manekin", "Manekina"):
+        return None
+    if name == "Traveler":
+        # Prefer Aether (10000005-*) when both twins exist so each element appears once
+        if str(av.get("id", "")).startswith("10000007-"):
+            return None
+        vision = ELEMENT_MAP.get(av.get("element", ""), "")
+        if not vision or vision == "Unknown":
+            return None
+        return f"traveler-{vision.lower()}", f"Traveler ({vision})"
+    norm = slugify_name(name)
+    return YATTA_SLUG_ALIASES.get(norm, norm), name
 
 
 async def _fetch_yatta_avatars() -> dict[str, dict[str, Any]]:
@@ -84,11 +101,10 @@ async def get_all_characters() -> list[CharacterSummary]:
         _fetch_yatta_avatars(),
     )
     for av in yatta_items.values():
-        name = av.get("name", "")
-        if not name or name in ("Manekin", "Manekina") or name == "Traveler":
+        identity = _resolve_avatar_identity(av)
+        if not identity:
             continue
-        norm = slugify_name(name)
-        norm = YATTA_SLUG_ALIASES.get(norm, norm)
+        norm, name = identity
         yatta_image_url = yatta_icon_url(av.get("icon"))
 
         vision_name = ELEMENT_MAP.get(av.get("element", ""), av.get("element", "Unknown"))
@@ -134,15 +150,14 @@ async def get_character_detail(identifier: str) -> Optional[CharacterDetail]:
         fetch_community_builds(target_slug),
     )
     community_builds, build_last_updated, version_released = build_bundle
-    yatta_summary = next(
-        (
-            av
-            for av in yatta_items.values()
-            if YATTA_SLUG_ALIASES.get(slugify_name(av.get("name", "")), slugify_name(av.get("name", "")))
-            == target_slug
-        ),
-        None,
-    )
+    yatta_summary = None
+    resolved_display_name: Optional[str] = None
+    for av in yatta_items.values():
+        identity = _resolve_avatar_identity(av)
+        if identity and identity[0] == target_slug:
+            yatta_summary = av
+            resolved_display_name = identity[1]
+            break
     live_data = (
         await _fetch_yatta_detail(yatta_summary["id"])
         if yatta_summary and "id" in yatta_summary
@@ -172,7 +187,7 @@ async def get_character_detail(identifier: str) -> Optional[CharacterDetail]:
     ]
     summary_kwargs = dict(
         id=target_slug,
-        name=meta.get("name", identifier),
+        name=resolved_display_name or meta.get("name", identifier),
         weapon=weapon_name,
         region=region_name,
         rarity=safe_int(meta.get("rank"), 5),
