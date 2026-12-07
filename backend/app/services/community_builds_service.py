@@ -49,6 +49,28 @@ TALENT_DISPLAY_MAP = {
     "pa": "Plunging Attack",
 }
 
+ARTIFACT_SLUG_ALIASES = {
+    "mh": "Marechaussee Hunter",
+    "codex": "Obsidian Codex",
+    "emblem": "Emblem of Severed Fate",
+    "hotf": "Heart of the Furnace",
+    "millelith": "Tenacity of the Millelith",
+    "noblesse": "Noblesse Oblige",
+    "notsu": "Night of the Sky's Unveiling",
+    "rising-winds": "A Day Carved From Rising Winds",
+    "scroll": "Scroll of the Hero of Cinder City",
+    "shimenawa": "Shimenawa's Reminiscence",
+    "sms": "Silken Moon's Serenade",
+    "vv": "Viridescent Venerer",
+}
+
+WEAPON_SLUG_ALIASES = {
+    "homa": "Staff of Homa",
+    "pamber": "Prototype Amber",
+    "pjc": "Primordial Jade Cutter",
+    "ttds": "Thrilling Tales of Dragon Slayers",
+}
+
 
 def _clean_helper_note(raw: str) -> str:
     """Convert Helper Team [[type:slug]] / {rot:...} and markdown tokens into clean prose."""
@@ -65,6 +87,10 @@ def _clean_helper_note(raw: str) -> str:
             return TALENT_DISPLAY_MAP[body.lower()]
         if kind == "stat" and body.lower() in STAT_DISPLAY_MAP:
             return STAT_DISPLAY_MAP[body.lower()]
+        if kind in {"artifact", "artifacts", "set"}:
+            return _resolve_slug_name(body, ARTIFACT_SLUG_ALIASES)
+        if kind in {"weapon", "weapons"}:
+            return _resolve_slug_name(body, WEAPON_SLUG_ALIASES)
         return _humanize_slug(body)
 
     cleaned = re.sub(r"\[\[([a-zA-Z_-]+):([^\]]+)\]\]", _replace_token, raw)
@@ -86,6 +112,12 @@ def _humanize_slug(slug: str) -> str:
         else:
             formatted.append(w.capitalize())
     return " ".join(formatted)
+
+
+def _resolve_slug_name(slug: str, aliases: dict[str, str]) -> str:
+    """Resolve known Helper Team shorthand slugs to canonical names, falling back to title-casing."""
+    key = slug.strip().lower().replace("_", "-")
+    return aliases.get(key) or _humanize_slug(slug)
 
 
 def _format_stat_token(token: Any) -> str:
@@ -201,7 +233,7 @@ async def _fetch_role_build(
         for item in entry.get("items", []):
             name_slug = item.get("name", "") if isinstance(item, dict) else str(item)
             if name_slug:
-                label = _humanize_slug(name_slug)
+                label = _resolve_slug_name(name_slug, WEAPON_SLUG_ALIASES)
                 weapons.append(
                     BuildWeapon(
                         name=label,
@@ -229,7 +261,7 @@ async def _fetch_role_build(
                     note_text = _extract_en_note(it)
                     if note_text:
                         artifact_notes.append(
-                            BuildNoteItem(label=_humanize_slug(it["name"]), note=note_text)
+                            BuildNoteItem(label=_resolve_slug_name(it["name"], ARTIFACT_SLUG_ALIASES), note=note_text)
                         )
 
             if not g_items:
@@ -241,7 +273,7 @@ async def _fetch_role_build(
                 for it in g_items:
                     artifacts.append(
                         BuildArtifactOption(
-                            name=_humanize_slug(it["name"]),
+                            name=_resolve_slug_name(it["name"], ARTIFACT_SLUG_ALIASES),
                             rarity=5,
                             piece=4,
                             image="",
@@ -251,7 +283,7 @@ async def _fetch_role_build(
             else:
                 mix_pieces = [
                     BuildArtifactPiece(
-                        name=_humanize_slug(it["name"]),
+                        name=_resolve_slug_name(it["name"], ARTIFACT_SLUG_ALIASES),
                         rarity=5,
                         piece=safe_int(it.get("pieces"), 2),
                         image="",
@@ -267,7 +299,7 @@ async def _fetch_role_build(
                 note_text = _extract_en_note(it)
                 if note_text:
                     artifact_notes.append(
-                        BuildNoteItem(label=f"{_humanize_slug(it['name'])} (Conditional)", note=note_text)
+                        BuildNoteItem(label=f"{_resolve_slug_name(it['name'], ARTIFACT_SLUG_ALIASES)} (Conditional)", note=note_text)
                     )
 
     main_stats: list[str] = []
@@ -339,7 +371,7 @@ async def fetch_community_builds(
     slug: str,
 ) -> tuple[Optional[list[CharacterBuildGuide]], Optional[str], Optional[str]]:
     """Fetch live Genshin Impact Helper Team builds and patch metadata for a character slug."""
-    cache_key = f"irminix:helper_team:build_v9:{slug}"
+    cache_key = f"irminix:helper_team:build_v10:{slug}"
     cached = await cache.get(cache_key)
     if cached is not None:
         return cached
